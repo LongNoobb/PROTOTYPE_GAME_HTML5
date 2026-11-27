@@ -4,7 +4,7 @@ The prototype catalog has a bright, graphic identity, distinct from the portfoli
 
 ## Visual language
 
-Use warm paper, cobalt blue, yellow labels, orange stickers, navy outlines, and small solid offset shadows. The hero is a playful browser window with a controller illustration. Avoid dark green surfaces, floating letter tiles, gradients, and glow effects on this homepage. Game artwork keeps its own colors.
+Use warm paper, cobalt blue, yellow labels, orange stickers, navy outlines, and small solid offset shadows. The hero is a playful browser window with a controller illustration. Avoid dark green surfaces, floating letter tiles, gradients, and glow effects on this homepage. Game artwork keeps its own colors. Every card shows real in-game screenshots (1–3 portrait screens with navy outlines and offset shadows, side screens tilted) over a blurred copy of the middle screen; no illustrated stand-ins.
 
 Theme values live in `site/catalog.css`:
 
@@ -39,6 +39,6 @@ The container caps at 1248px. Desktop uses a split hero and three game columns. 
 
 ## Interaction and verification
 
-Primary links use a visible blue keyboard focus outline and a minimum 48px hero button. Card hover lifts the card and starts the existing muted gameplay preview; focus starts the same preview. Escape stops it. Touch opens the game directly. Keep video loading lazy, pause offscreen, retain artwork when video fails, and honor reduced motion.
+Primary links use a visible blue keyboard focus outline and a minimum 48px hero button. Card hover lifts the card and starts the existing muted gameplay preview; focus starts the same preview. Escape stops it. Touch opens the game directly. Keep video loading lazy, pause offscreen, retain the screenshots when video fails, and honor reduced motion.
 
 Verify rendered desktop and mobile widths, game navigation, count, images, horizontal overflow, keyboard skip link, gameplay previews, reduced motion, and resource/runtime errors after changes. The native SVG hero and favicon are original assets for this theme.

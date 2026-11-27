@@ -115,11 +115,18 @@ h2 { display: flex; align-items: center; gap: 12px; margin: 0; font-size: 29px; 
 .game:active { transform: translate(2px, 2px); box-shadow: 2px 2px 0 var(--shadow); }
 .game:focus-visible { outline-offset: 7px; border-radius: var(--radius); }
 .game-art { position: relative; overflow: hidden; aspect-ratio: 1.6; background: var(--label-ink); border-bottom: 2px solid var(--outline); }
-.game-art img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform .3s, filter .2s, opacity .2s; }
-.game:hover .game-art img { transform: scale(1.035); }
+.game-backdrop { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; filter: blur(16px) saturate(1.15); opacity: .75; transform: scale(1.25); }
+.game-shots { position: absolute; inset: 48px 0 0; display: flex; justify-content: center; align-items: flex-start; gap: 3.5%; transition: transform .3s, filter .2s, opacity .2s; }
+.game-shots img { display: block; flex: none; width: auto; height: 118%; aspect-ratio: 390 / 844; object-fit: cover; object-position: top; border: 2px solid var(--label-ink); border-radius: 10px; background: var(--label-ink); box-shadow: 4px 4px 0 #17243b99; transition: transform .3s; }
+.game-shots img:nth-child(odd):not(:only-child) { margin-top: 5%; }
+.game-shots img:first-child:not(:only-child) { transform: rotate(-4deg); }
+.game-shots img:last-child:not(:only-child) { transform: rotate(4deg); }
+.game:hover .game-shots { transform: translateY(-4px); }
+.game:hover .game-shots img:first-child:not(:only-child) { transform: rotate(-6deg) translateX(-4px); }
+.game:hover .game-shots img:last-child:not(:only-child) { transform: rotate(6deg) translateX(4px); }
 .game-demo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; pointer-events: none; transition: opacity .2s; }
 .game.is-previewing .game-demo { opacity: 1; }
-.game.is-previewing .game-art img { filter: blur(7px); opacity: .28; transform: scale(1.08); }
+.game.is-previewing .game-shots { filter: blur(7px); opacity: .2; }
 .preview-hint { position: absolute; bottom: 12px; left: 12px; display: none; align-items: center; gap: 5px; padding: 7px 9px; border: 1px solid #ffffff80; border-radius: 4px; background: var(--media-overlay); color: var(--on-accent); font-size: 10px; pointer-events: none; }
 .preview-hint svg { width: 12px; height: 12px; }
 .preview-label-playing { display: none; }

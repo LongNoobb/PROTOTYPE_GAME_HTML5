@@ -21,7 +21,7 @@ Với Unity WebGL, dùng **Compression Format → Disabled** hoặc bật **Deco
 
 ## Nội dung trang chủ
 
-Trang chủ tự tạo thẻ và đếm số game từ các thư mục trong `games/`. Để tùy chỉnh tên, thể loại, mô tả và hình minh họa, thêm mục có key trùng tên thư mục game vào `site/games.json`. Trường `art` là tên tệp SVG trong `site/assets/`. Game chưa có mục riêng vẫn tự xuất hiện với tên từ thư mục, mô tả và hình minh họa mặc định. Giao diện nằm trong `site/index.html` và `site/catalog.css`.
+Trang chủ tự tạo thẻ và đếm số game từ các thư mục trong `games/`. Mỗi game cần một mục có key trùng tên thư mục game trong `site/games.json` để đặt tên, thể loại, mô tả và ảnh. Trường `shots` **bắt buộc**: 1–3 ảnh chụp màn hình trong game (dọc 390×844, `.jpg`/`.png`/`.webp`, tên chữ thường-gạch-ngang) đặt trong `site/assets/shots/`. Thẻ hiển thị các ảnh này như ba màn hình điện thoại trên nền mờ lấy từ ảnh giữa. Build sẽ báo lỗi nếu game thiếu ảnh. Ảnh hiện tại được trích từ clip demo của từng game; khi thêm game mới, chụp từ bản chơi thật (ví dụ `Page.captureScreenshot` ở khung 390×844). Giao diện nằm trong `site/index.html` và `site/catalog.css`.
 
 Nút **Dark mode** trên thanh điều hướng chuyển giao diện sáng/tối. Trang mặc định theo chế độ của hệ thống; lựa chọn thủ công được lưu riêng cho homepage bằng khóa `prototype-theme` trong localStorage. Logic khởi tạo nằm trong `site/theme.js`, chạy trước CSS để tránh chớp nền sáng khi mở lại trang ở chế độ tối. Theme của từng game không bị ảnh hưởng.
 
