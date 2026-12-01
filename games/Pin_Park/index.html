@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#3a1677"><meta name="description" content="Trượt khối trong rãnh kín quanh chốt cố định, mở đường cho xe thoát khỏi tầng mái. Prototype HTML5 với khối rãnh thẳng, vuông, chữ L, Z và T."><title>Pin Park — Rooftop Escape</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='4' y='4' width='56' height='56' rx='16' fill='%23875be2'/%3E%3Ccircle cx='32' cy='32' r='15' fill='%23eeeaff'/%3E%3Cpath d='M22 32h20M32 22v20' stroke='%23795b97' stroke-width='6'/%3E%3C/svg%3E"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&amp;display=swap"><link rel="stylesheet" href="style.css"></head>
+<body>
+<svg class="svg-defs" xmlns="http://www.w3.org/2000/svg"><defs>
+<symbol id="ic-back" viewBox="0 0 24 24"><path d="M10 4 2 11l8 7v-5h5a4 4 0 0 1 0 8c10 1 11-13 1-13h-6Z"/></symbol>
+<symbol id="ic-restart" viewBox="0 0 24 24"><path d="M5 7V2L1 7l4 5V9a7 7 0 1 1-1 8l-3 1A10 10 0 1 0 5 7Z"/></symbol>
+<symbol id="ic-bulb" viewBox="0 0 24 24"><path d="M12 1a8 8 0 0 0-5 14c1 1 1 2 1 3h8c0-1 0-2 1-3A8 8 0 0 0 12 1Zm-3 19h6v2H9Z"/></symbol>
+<symbol id="ic-grid" viewBox="0 0 24 24"><path d="M2 2h8v8H2Zm12 0h8v8h-8ZM2 14h8v8H2Zm12 0h8v8h-8Z"/></symbol>
+<symbol id="ic-sound" viewBox="0 0 24 24"><path d="M2 9h5l6-6v18l-6-6H2Zm14-4 2-2a13 13 0 0 1 0 18l-2-2a10 10 0 0 0 0-14Zm-1 4 2-2a7 7 0 0 1 0 10l-2-2a4 4 0 0 0 0-6Z"/></symbol>
+<symbol id="ic-auto" viewBox="0 0 24 24"><path d="M3 3l9 9-9 9Zm9 0 9 9-9 9Z"/></symbol>
+<symbol id="ic-close" viewBox="0 0 24 24"><path d="M5 2 12 9l7-7 3 3-7 7 7 7-3 3-7-7-7 7-3-3 7-7-7-7Z"/></symbol>
+<symbol id="ic-bolt" viewBox="0 0 32 32"><circle cx="16" cy="16" r="13" fill="#fff"/><circle cx="16" cy="16" r="13" fill="none" stroke="#b8781a" stroke-width="2.5"/><path d="M9.5 16h13M16 9.5v13" stroke="#8a5a1a" stroke-width="4.5" stroke-linecap="round"/></symbol>
+<symbol id="ic-help" viewBox="0 0 24 24"><path d="M12 1a11 11 0 1 0 0 22 11 11 0 0 0 0-22Zm0 18a2 2 0 1 1 0-4 2 2 0 0 1 0 4Zm2-7v1h-4v-2c0-2 4-2 4-4 0-2-4-2-4 0H7c0-7 11-7 11 0 0 3-3 4-4 5Z"/></symbol>
+</defs></svg>
+<div class="app">
+ <header class="topbar"><a class="brand" href="./index.html" aria-label="Pin Park trang đầu"><span class="brand-bolt"><svg viewBox="0 0 32 32"><use href="#ic-bolt"/></svg></span><span>PIN PARK<small>ROOFTOP ESCAPE</small></span></a><div class="top-actions"><span class="prototype">MIX LAB · 01</span><button id="sound" class="icon-button" aria-label="Bật âm thanh" aria-pressed="false"><svg><use href="#ic-sound"/></svg></button><button id="help" class="icon-button" aria-label="Cách chơi"><svg><use href="#ic-help"/></svg></button></div></header>
+ <main>
+ <section class="play-column" aria-label="Màn chơi">
+  <div class="levelbar"><button id="levels" class="level-button"><svg><use href="#ic-grid"/></svg><span>MÀN <b id="level-number">01</b><small id="level-total">/ 10</small></span></button><div class="progress" id="progress" aria-label="Tiến trình các màn"></div><div class="moves"><small>THAO TÁC</small><b id="moves">0</b></div></div>
+  <div class="stage" id="stage"><canvas id="game" aria-label="Bàn chơi. Chọn khối bằng chuột hoặc cảm ứng, kéo để trượt; dùng Tab và phím mũi tên khi chơi bằng bàn phím." tabindex="0"></canvas><div class="floor-mark">TẦNG MÁI <b id="floor">10</b><span>LỐI THOÁT ➜</span></div><div class="stage-tip" id="stage-tip">Kéo khối xanh lên trong giới hạn rãnh</div><div class="toast" id="toast" role="status" aria-live="polite"></div></div>
+  <div class="actionbar"><button id="undo" class="tool purple"><svg><use href="#ic-back"/></svg><span>Hoàn tác</span></button><button id="restart" class="tool purple"><svg><use href="#ic-restart"/></svg><span>Chơi lại</span></button><button id="hint" class="tool gold"><svg><use href="#ic-bulb"/></svg><span>Gợi ý</span></button><button id="auto" class="tool green" aria-pressed="false" aria-label="Tự giải màn này"><svg><use href="#ic-auto"/></svg><span>Tự giải</span></button></div>
+  <div class="selection" id="selection"><span id="selected-name">Chọn một khối để xem hướng trượt</span><div class="direction-pad"><button data-dir="L" aria-label="Trượt trái">↖</button><button data-dir="U" aria-label="Trượt lên">↗</button><button data-dir="D" aria-label="Trượt xuống">↙</button><button data-dir="R" aria-label="Trượt phải">↘</button></div></div>
+ </section>
+ <aside>
+  <div class="chapter"><span id="tag" class="eyebrow">LÀM QUEN</span><h1 id="level-title">Trong rãnh mà thôi</h1><p id="level-tip">Kéo khối xanh lên trong giới hạn rãnh.</p></div>
+  <div class="rule-card"><div class="ribbon"><span>TRƯỢT TRONG RÃNH</span></div><div class="rule"><span class="step">1</span><p><b>Chốt đứng yên</b><br>Chốt gắn vào sàn và luôn giữ khối trong rãnh.</p></div><div class="rule"><span class="step">2</span><p><b>Hai đầu rãnh kín</b><br>Trượt theo đường rãnh, rẽ ở góc nếu rãnh gấp khúc. Tới đầu rãnh là dừng.</p></div><div class="rule"><span class="step">3</span><p><b>Xe tự chạy ra</b><br>Dọn đường phía trước xe. Mọi chốt đều giữ nguyên.</p></div><div class="legend"><span><i class="pin-dot"></i>Chốt cố định</span><span><i class="slot-dot"></i>Rãnh kín</span></div></div>
+  <p class="lab-note">Một thử nghiệm kết hợp<br><b>rãnh kín × xe thoát tầng mái</b><br><span>23 màn · Chơi offline · Không giới hạn thời gian</span></p>
+ </aside>
+ </main><footer>KÉO ĐỂ TRƯỢT <span>·</span> CHỌN KHỐI + PHÍM MŨI TÊN <span>·</span> Z HOÀN TÁC</footer>
+</div>
+<dialog id="modal"><button class="close" id="close" aria-label="Đóng"><svg><use href="#ic-close"/></svg></button><div id="modal-content" tabindex="-1"></div></dialog>
+<script src="engine.js"></script><script src="levels.js"></script><script src="solutions.js"></script><script src="game.js"></script>
+</body></html>
