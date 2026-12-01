@@ -1,4 +1,5 @@
 /* Pin Park — toy-plastic UI: purple frame, lavender content, one green action. Original CSS/SVG art. */
+/* Playground Skate concept: light concrete, plywood obstacles, mint lane, compact violet HUD. */
 *{box-sizing:border-box}
 :root{
  --ink:#38215b;--ink-2:#70568c;--panel:#f5eeff;--inset:#e6d9f9;
@@ -9,6 +10,12 @@
  --display:'Fredoka','Trebuchet MS',Arial,sans-serif;
  font-family:var(--display);font-weight:500;color:var(--ink);background:#3a1677;font-synthesis:none;
 }
+
+.trick-callout{position:absolute;z-index:4;top:17%;left:50%;transform:translateX(-50%) rotate(-4deg);padding:10px 23px 12px;border:2px solid #fff6e3;border-radius:18px;background:#49336bdc;box-shadow:0 6px 0 #34224955,0 12px 24px #46315c33;text-align:center;white-space:nowrap;pointer-events:none;color:#fff5e3}
+.trick-callout[hidden]{display:none}
+.trick-callout span{display:block;font-size:10px;font-weight:700;letter-spacing:2px;color:#c2eed5}
+.trick-callout strong{display:block;font-size:clamp(21px,6vw,30px);line-height:1.2;letter-spacing:.5px;text-shadow:0 3px 0 #30203d}
+.trick-callout[data-phase=landed]{background:#327e6ae8;transform:translateX(-50%) rotate(0deg)}
 body{margin:0;min-height:100svh;color:#fff;background:
  radial-gradient(ellipse 90% 60% at 50% 0%,#7d3fd8 0%,transparent 70%),
  repeating-linear-gradient(135deg,#ffffff07 0 18px,transparent 18px 36px),

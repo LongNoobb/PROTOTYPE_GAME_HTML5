@@ -18,36 +18,41 @@ function save(){try{localStorage.setItem('pinpark.v4',JSON.stringify({completed,
 function haptic(type){const p={move:12,blocked:[18,40,18],win:[30,60,30,60,80],lose:[90,50,90]}[type];if(p&&navigator.vibrate&&!matchMedia('(prefers-reduced-motion: reduce)').matches)try{navigator.vibrate(p);}catch{}}
 function sound(type){haptic(type);if(!soundOn)return;try{audioContext??=new(window.AudioContext||window.webkitAudioContext)();if(audioContext.state==='suspended')audioContext.resume();const o=audioContext.createOscillator(),g=audioContext.createGain(),t=audioContext.currentTime;o.type='sine';const F={win:[660,1100],lose:[300,90],jump:[420,900],land:[170,55]}[type]||[340,210];o.frequency.setValueAtTime(F[0],t);o.frequency.exponentialRampToValueAtTime(F[1],t+(type==='lose'?.3:.13));g.gain.setValueAtTime(.07,t);g.gain.exponentialRampToValueAtTime(.001,t+.18);o.connect(g);g.connect(audioContext.destination);o.start(t);o.stop(t+.2);}catch{}}
 function toast(text){$('toast').textContent=text;$('toast').classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('show'),2700);}
-// ---- Level transition: the previous rooftop stands beside this one (higher, its exit bridge facing our lane).
-// On a new level the camera pans from that rooftop to this one, then the car leaps off the old bridge and lands here.
-const ZR=64,GAP=1.1,BRIDGE=2.15,IT={pan:1000,prep:820,fly0:1000,fly1:1600,settle:1900};
-let nb=null,nbSeq=0,lastWin=null,intro=null,introToken=0;
-function neighborFor(n){
- const prev=n>0?L[n-1]:null,lv=prev||{w:7,h:7,row:L[0].row,walls:[]};let blocks=[];
- if(prev){if(lastWin?.index===n-1)blocks=lastWin.blocks;else{let s=E.initial(prev);for(const a of BoltSolutions[n-1]||[]){const m=E.movePath(prev,s,a.i,a.p);if(!m)break;s=m.state;}blocks=s.blocks;}}
- const x0=-(GAP+BRIDGE+lv.w),y0=L[n].row-lv.row;
- return {id:++nbSeq,for:n,lv,blocks,x0,y0,N:{x:CAM.ax*x0+CAM.bx*y0,y:CAM.ay*x0+CAM.by*y0-ZR*CAM.zk}};
-}
-function loadLevel(n,withIntro=false){autoToken++;autoOn=false;searchToken++;stuckToken++;busy=false;clearTimeout(toastTimer);$('toast').classList.remove('show');lost=false;levelIndex=Math.max(0,Math.min(TOTAL-1,n));level=L[levelIndex];state=E.initial(level);moves=0;history=[];anim=null;selected=-1;hintAction=null;drag=null;
- if(nb?.for!==levelIndex||withIntro)nb=neighborFor(levelIndex);
- const token=++introToken;intro=null;
- if(withIntro&&!reduced){const roll=Math.max(1,state.car.x)*110;intro={start:performance.now(),roll,end:Math.max(IT.settle,IT.fly1+90+roll)+60};busy=true;
+// ---- Hop into the next playground court.
+const EXIT_ROLL=1000,EXIT_FLIGHT=1000,IT={land:1150,settle:1500};
+const nextTrick=SkateTricks.createBag();
+let intro=null,introToken=0,riderStance=0,idleBlend=0;
+function loadLevel(n,withIntro=false){autoToken++;autoOn=false;searchToken++;stuckToken++;busy=false;clearTimeout(toastTimer);$('toast').classList.remove('show');lost=false;levelIndex=Math.max(0,Math.min(TOTAL-1,n));level=L[levelIndex];state=E.initial(level);moves=0;history=[];anim=null;selected=-1;hintAction=null;drag=null;parts=[];
+ const token=++introToken;intro=null;idleBlend=0;
+ $('trick-callout').hidden=true;
+ if(withIntro&&!reduced){const roll=Math.max(1,state.car.x)*110;intro={start:performance.now(),roll,end:Math.max(IT.settle,IT.land+90+roll)+60};busy=true;
   setTimeout(()=>{if(token!==introToken)return;intro=null;busy=false;sync();render();},intro.end);}
  save();sync();if(cssW>1)layout();render();}
 const clamp01=v=>Math.max(0,Math.min(1,v)),easeInOut=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
-// Camera offset and car pose at a moment of the intro. Car x is in this board's units; z is lift in pixels.
+// Hop in from the park path, then roll along the new lane.
 function introPose(now){
- const el=now-intro.start,e=easeInOut(clamp01(el/IT.pan)),cam={x:-nb.N.x*(1-e),y:-nb.N.y*(1-e)};
- const xs=nb.x0+nb.lv.w,xe=state.car.x;let x=xs,z=ZR,tilt=0,squash=1,air=false,moving=false,landed=false;
- if(el>=IT.fly1){landed=true;z=0;const d=clamp01((el-IT.fly1)/(IT.settle-IT.fly1));squash=1-.24*Math.pow(1-d,2)*Math.cos(d*Math.PI*3);
-  const r=clamp01((el-IT.fly1-90)/intro.roll);x=xe*(1-Math.pow(1-r,3));moving=xe>0&&r>0&&r<1;
-  const k=(el-IT.fly1)/320;if(k<1)cam.y+=Math.sin(k*Math.PI*5)*7*(1-k);}
- else if(el>=IT.fly0){const s=(el-IT.fly0)/(IT.fly1-IT.fly0);x=xs*(1-s);z=ZR*(1-s)+70*4*s*(1-s);tilt=-.16+.34*s;squash=1.05;air=true;moving=true;}
- else if(el>=IT.prep){const u=(el-IT.prep)/(IT.fly0-IT.prep);squash=1-.16*u;x=xs-.08*u;}
- return {el,cam,x,z,tilt,squash,air,moving,landed};
+ const el=now-intro.start,progress=clamp01(el/IT.land),landed=el>=IT.land;
+ const d=clamp01((el-IT.land)/(IT.settle-IT.land)),squash=landed?1-.2*Math.pow(1-d,2)*Math.cos(d*Math.PI*3):1;
+ const roll=clamp01((el-IT.land-90)/intro.roll);
+ const x=landed?state.car.x*(1-Math.pow(1-roll,3)):-2.15*(1-progress);
+ const z=64*(1-progress)+110*4*progress*(1-progress);
+ const skate=SkateTricks.pose('ollie',landed?0:progress);skate.boardYaw=skate.riderYaw=riderStance;
+ return {el,cam:{x:0,y:0},x,z,tilt:landed?0:-.12+.24*progress,squash,air:!landed,moving:!landed||state.car.x>0&&roll<1,landed,progress,skate};
+}
+// The puzzle state is already won, but its visual exit finishes before the result appears.
+function exitPose(now){
+ if(!anim?.exit)return null;
+ const el=now-anim.start,air=el>=anim.exit.takeoff,t=clamp01((el-anim.exit.takeoff)/EXIT_FLIGHT),edge=level.w-1.05;
+ const roll=clamp01((el-anim.blockTime*.75)/(anim.exit.takeoff-anim.blockTime*.75));
+ const x=air?edge+3*t:anim.old.car.x+(edge-anim.old.car.x)*roll;
+ const z=air?120*Math.sin(Math.PI*t)+24*t:0,skate=SkateTricks.pose(anim.exit.trick.id,t);
+ skate.boardYaw+=anim.exit.baseYaw;skate.riderYaw+=anim.exit.baseYaw;
+ const sx=ox+P(x+1,level.row+.5,z).x*scale,margin=Math.min(68,cssW*.18);
+ const cam={x:Math.min(0,(cssW-margin-sx)/scale),y:0};
+ return {el,x,z,cam,air,moving:true,progress:t,skate,trick:anim.exit.trick,tilt:air?-.1+.2*t:0,squash:air?1:1-.16*Math.pow(clamp01((roll-.8)/.2),2)};
 }
 function sync(){
- $('level-number').textContent=String(levelIndex+1).padStart(2,'0');$('floor').textContent=TOTAL-levelIndex;$('level-total').textContent='/ '+TOTAL;$('moves').textContent=moves;
+ $('level-number').textContent=String(levelIndex+1).padStart(2,'0');$('floor').textContent=levelIndex+1;$('level-total').textContent='/ '+TOTAL;$('moves').textContent=moves;
  $('level-title').textContent=level.name;$('level-tip').textContent=level.tip;$('tag').textContent=level.tag;
  $('progress').innerHTML=L.map((_,i)=>`<i class="${completed[i]?'done':''} ${i===levelIndex?'active':''}"></i>`).join('');
  $('undo').disabled=!history.length||busy||lost||autoOn;$('hint').disabled=busy||state.won||lost||autoOn;
@@ -55,8 +60,8 @@ function sync(){
  const b=state.blocks[selected];$('selected-name').textContent=b?`Khối ${b.id} · Rãnh ${slotName(b)} · Chốt cố định`:'Chọn khối hoặc kéo trực tiếp trên bàn';
  document.querySelectorAll('[data-dir]').forEach(el=>{el.disabled=!b||busy||autoOn||state.won||lost||!E.step(level,state,selected,el.dataset.dir);});
  const teach=levelIndex>0&&levelIndex<4&&!moves&&!b&&!hintAction&&!lost&&!autoOn&&!intro; // teaching levels: rule tip until the first move
- const tut=levelIndex===0&&!autoOn&&!lost&&!hintAction?(moves?'Tuyệt! Làn đã trống · Xe tự chạy ra lối thoát':'Khối xanh đang chặn đường xe · Kéo nó lên 1 ô theo rãnh để mở đường'):'';
- $('stage-tip').textContent=intro?`Tầng mái ${TOTAL-levelIndex} · Xe đang nhảy sang mái mới…`:autoOn&&autoInfo?autoInfo:lost?'Kẹt rồi · Bạn đã thua màn này. Bấm Chơi lại để thử lại.':tut?tut:hintAction?`Khối ${state.blocks[hintAction.i].id}: kéo ${describe(hintAction.p)}`:
+ const tut=levelIndex===0&&!autoOn&&!lost&&!hintAction?(moves?'Tuyệt! Làn đã trống · Skater tự trượt ra lối thoát':'Khối xanh đang chặn đường trượt · Kéo nó lên 1 ô theo rãnh để mở đường'):'';
+ $('stage-tip').textContent=intro?`Sân chơi ${levelIndex+1} · Skater đang vào sân…`:autoOn&&autoInfo?autoInfo:lost?'Kẹt rồi · Bạn đã thua màn này. Bấm Chơi lại để thử lại.':tut?tut:hintAction?`Khối ${state.blocks[hintAction.i].id}: kéo ${describe(hintAction.p)}`:
   b?(shaped(b)?`Rãnh ${slotName(b)} · Kéo theo đường rãnh, rẽ được ở góc · Chốt luôn giữ khối`:`Rãnh ${slotName(b)} · Hai đầu kín · Chốt luôn giữ khối`):level.tip;
  $('stage-tip').classList.toggle('idle',!(tut||autoOn&&autoInfo||teach)); // .idle hides the tip on phones only
 }
@@ -70,10 +75,11 @@ function act(i,path,n=1){
  sound('move');
  // Waypoints let the block follow the slot around its corners instead of cutting across the pin.
  const pts=[{x:old.blocks[i].x,y:old.blocks[i].y}];for(const d of result.path){const p=pts[pts.length-1];pts.push({x:p.x+V[d][0],y:p.y+V[d][1]});}
- const blockTime=reduced?0:150+85*result.steps,duration=reduced?0:blockTime+(state.car.x!==old.car.x?380:0);
- anim={old,next:E.copy(state),start:performance.now(),duration,blockTime,i,pts};busy=duration>0;sync();render();
- const moved=state.blocks[i];setTimeout(()=>dust(moved),blockTime);
- const wonState=state;setTimeout(()=>{if(state!==wonState)return;busy=false;anim=null;sync();render();if(state.won)win();else checkStuck();},duration+20);return true;
+ const blockTime=reduced?0:150+85*result.steps,exit=state.won&&!reduced?{takeoff:blockTime+EXIT_ROLL,trick:nextTrick(),baseYaw:riderStance}:null;
+ const duration=reduced?0:exit?exit.takeoff+EXIT_FLIGHT:blockTime+(state.car.x!==old.car.x?380:0);
+ anim={old,next:E.copy(state),start:performance.now(),duration,blockTime,i,pts,exit};busy=duration>0;sync();render();
+ const wonState=state,moved=state.blocks[i];setTimeout(()=>{if(state===wonState)dust(moved);},blockTime);
+ setTimeout(()=>{if(state!==wonState)return;busy=false;anim=null;sync();render();if(state.won)win();else checkStuck();},duration+20);return true;
 }
 // Being stuck loses the level: once no sequence of slides can free the car, the board freezes.
 async function checkStuck(){
@@ -91,21 +97,21 @@ function result(win){
 }
 function lose(){
  lost=true;selected=-1;hintAction=null;drag=null;sound('lose');sync();render();
- modal(`${banner('KẸT RỒI!','cyan')}${result(false)}<p class="lead">Xe đã chặn mất lối ở màn ${levelIndex+1}.<br>Từ thế này không còn đường thoát.</p><div class="win-stats"><div><b>${moves}</b><span>THAO TÁC</span></div></div><button class="cta" id="retry">Chơi lại màn này</button><button class="secondary" id="lose-levels">Chọn màn khác</button>`);
+ modal(`${banner('KẸT RỒI!','cyan')}${result(false)}<p class="lead">Skater đã chặn mất lối ở màn ${levelIndex+1}.<br>Từ thế này không còn đường thoát.</p><div class="win-stats"><div><b>${moves}</b><span>THAO TÁC</span></div></div><button class="cta" id="retry">Chơi lại màn này</button><button class="secondary" id="lose-levels">Chọn màn khác</button>`);
  $('retry').onclick=()=>{closeModal();loadLevel(levelIndex);};$('lose-levels').onclick=showLevels;
 }
 function undo(){if(!history.length||busy||lost||autoOn)return;searchToken++;stuckToken++;const h=history.pop();state=h.state;moves=h.moves;selected=h.selected;hintAction=null;anim=null;sync();render();}
 function modal(html){$('modal-content').innerHTML=html;$('modal-content').scrollTop=0;if(!$('modal').open)$('modal').showModal();$('modal-content').focus({preventScroll:true});}
 function closeModal(){$('modal').close();canvas.focus({preventScroll:true});}
-// Let the confetti and the car's escape play for a moment before the result popup covers the board.
-function win(){lastWin={index:levelIndex,blocks:E.copy(state).blocks};completed[levelIndex]=Math.min(completed[levelIndex]??Infinity,moves);save();sound('win');sync();confetti();const at=state;setTimeout(()=>{if(state===at&&!$('modal').open)showWin();},reduced?0:650);}
+// Called only after the exit trick is complete (immediately with reduced motion).
+function win(){completed[levelIndex]=Math.min(completed[levelIndex]??Infinity,moves);save();sound('win');sync();confetti();if(!$('modal').open)showWin();}
 function showWin(){
  const all=Object.keys(completed).length===TOTAL,lastLevel=levelIndex>=TOTAL-1,best=BoltSolutions[levelIndex]?.length,perfect=best&&moves<=best;
- modal(`${banner(all?'THOÁT KHỎI MÁI!':perfect?'HOÀN HẢO!':'ĐƯỜNG ĐÃ MỞ!')}${result(true)}<p class="lead">Xe đã ra khỏi màn ${levelIndex+1}.<br>${!lastLevel?'Một tầng mái mới đang chờ bạn.':'Bạn đã đến màn cuối của bản thử.'}</p><div class="win-stats"><div><b>${moves}</b><span>THAO TÁC</span></div>${best?`<div class="best"><b>${best}</b><span>TỐI ƯU</span></div>`:''}<div><b>${Object.keys(completed).length}/${TOTAL}</b><span>HOÀN THÀNH</span></div></div><button class="cta" id="next">${!lastLevel?'Tầng tiếp theo':'Chọn màn chơi'}</button><button class="secondary" id="replay-win">Chơi lại màn này</button>`);
+ modal(`${banner(all?'CHINH PHỤC SÂN CHƠI!':perfect?'HOÀN HẢO!':'ĐƯỜNG ĐÃ MỞ!')}${result(true)}<p class="lead">Skater đã ra khỏi màn ${levelIndex+1}.<br>${!lastLevel?'Một sân chơi mới đang chờ bạn.':'Bạn đã đến màn cuối của bản thử.'}</p><div class="win-stats"><div><b>${moves}</b><span>THAO TÁC</span></div>${best?`<div class="best"><b>${best}</b><span>TỐI ƯU</span></div>`:''}<div><b>${Object.keys(completed).length}/${TOTAL}</b><span>HOÀN THÀNH</span></div></div><button class="cta" id="next">${!lastLevel?'Sang sân mới':'Chọn màn chơi'}</button><button class="secondary" id="replay-win">Chơi lại màn này</button>`);
  $('next').onclick=()=>{closeModal();if(!lastLevel)loadLevel(levelIndex+1,true);else showLevels();};$('replay-win').onclick=()=>{closeModal();loadLevel(levelIndex);};
 }
-function showLevels(){modal(`${banner('CHỌN TẦNG MÁI')}<p class="lead">${Object.keys(completed).length}/${TOTAL} màn đã đưa xe ra ngoài. Chọn bất kỳ màn nào để chơi.</p><div class="level-grid">${L.map((l,i)=>`<button data-level="${i}" class="${completed[i]?'done':''} ${i===levelIndex?'current':''}" aria-label="Màn ${i+1}: ${l.name}${completed[i]?', đã hoàn thành':''}">${i+1}${completed[i]?'<small>✓</small>':''}</button>`).join('')}</div>`);document.querySelectorAll('[data-level]').forEach(b=>b.onclick=()=>{closeModal();loadLevel(+b.dataset.level,true);});}
-function help(){modal(`${banner('CÁCH CHƠI')}<div class="help-diagram" aria-hidden="true"><i class="mini-block"></i><span>⇄</span><i class="mini-block"></i></div><div class="help-list"><p><b>1. Chốt luôn giữ khối.</b> Chốt gắn cố định vào sàn và không bao giờ rời khỏi rãnh trên khối.</p><p><b>2. Chỉ trượt trong rãnh.</b> Khối có rãnh ngang chỉ trượt trái/phải; khối có rãnh dọc chỉ trượt lên/xuống. Hai đầu rãnh đều kín: tới đầu rãnh là dừng.</p><p><b>Rãnh gấp khúc.</b> Khối hình <b>vuông, chữ L, chữ Z, chữ T</b> có rãnh chạy theo hình của khối. Khối đi theo đường rãnh và rẽ ở các góc: rãnh vuông là một vòng kín quanh chốt, rãnh chữ T có ngã ba. Một lần kéo theo rãnh, kể cả qua góc, tính là một thao tác.</p><p><b>Coi chừng xe.</b> Xe tự chạy tới khi gặp vật cản và không lùi. Mở đường sai thứ tự có thể khiến xe chặn mất chỗ khối khác cần đi qua. <b>Kẹt là thua luôn</b>: không hoàn tác được, phải chơi lại màn.</p><p><b>3. Mở làn cho xe đỏ.</b> Dời các khối trong hành trình cho phép để đường phía trước xe trống. Xe tự chạy ra, mọi chốt vẫn nằm trong rãnh.</p><p>Chuột/cảm ứng: kéo khối đến ô mong muốn. Hoặc chọn khối và dùng các nút hướng. Bàn phím: Tab chọn khối khi bàn có focus; phím mũi tên để trượt; Z hoàn tác; R chơi lại.</p></div><button class="cta" id="understood">Bắt đầu trượt!</button>`);$('understood').onclick=closeModal;}
+function showLevels(){modal(`${banner('CHỌN SÂN CHƠI')}<p class="lead">${Object.keys(completed).length}/${TOTAL} màn đã mở đường trượt. Chọn bất kỳ màn nào để chơi.</p><div class="level-grid">${L.map((l,i)=>`<button data-level="${i}" class="${completed[i]?'done':''} ${i===levelIndex?'current':''}" aria-label="Màn ${i+1}: ${l.name}${completed[i]?', đã hoàn thành':''}">${i+1}${completed[i]?'<small>✓</small>':''}</button>`).join('')}</div>`);document.querySelectorAll('[data-level]').forEach(b=>b.onclick=()=>{closeModal();loadLevel(+b.dataset.level,true);});}
+function help(){modal(`${banner('CÁCH CHƠI')}<div class="help-diagram" aria-hidden="true"><i class="mini-block"></i><span>⇄</span><i class="mini-block"></i></div><div class="help-list"><p><b>1. Chốt luôn giữ khối.</b> Chốt gắn cố định vào sàn và không bao giờ rời khỏi rãnh trên khối.</p><p><b>2. Chỉ trượt trong rãnh.</b> Khối có rãnh ngang chỉ trượt trái/phải; khối có rãnh dọc chỉ trượt lên/xuống. Hai đầu rãnh đều kín: tới đầu rãnh là dừng.</p><p><b>Rãnh gấp khúc.</b> Khối hình <b>vuông, chữ L, chữ Z, chữ T</b> có rãnh chạy theo hình của khối. Khối đi theo đường rãnh và rẽ ở các góc: rãnh vuông là một vòng kín quanh chốt, rãnh chữ T có ngã ba. Một lần kéo theo rãnh, kể cả qua góc, tính là một thao tác.</p><p><b>Coi chừng skater.</b> Skater tự trượt tới khi gặp vật cản và không lùi. Mở đường sai thứ tự có thể khiến skater chặn mất chỗ khối khác cần đi qua. <b>Kẹt là thua luôn</b>: không hoàn tác được, phải chơi lại màn.</p><p><b>3. Mở làn cho skater.</b> Dời các khối trong hành trình cho phép để đường phía trước skater trống. Skater tự trượt ra, mọi chốt vẫn nằm trong rãnh.</p><p><b>Trick khi ra khỏi sân.</b> Khi tới cuối làn trượt, skater bật nhảy ra lối đi và thực hiện một trick rồi mới hiện bảng thắng. Skater thực hiện ngẫu nhiên một trong 5 trick: Ollie, Kickflip, Heelflip, Pop Shove-it hoặc Frontside 360. Trượt đủ 5 trick rồi xáo lại. Sang màn mới, skater đáp xuống bàn chơi bình thường. Trick không đổi luật giải đố.</p><p>Chuột/cảm ứng: kéo khối đến ô mong muốn. Bàn phím: Tab chọn khối khi bàn có focus; phím mũi tên để trượt; Z hoàn tác; R chơi lại.</p></div><button class="cta" id="understood">Bắt đầu trượt!</button>`);$('understood').onclick=closeModal;}
 // Route from the current state: replay the stored BFS solution if we are still on it, else search. false = cancelled.
 async function findRoute(token){
  let route=null,s=E.initial(level);const known=BoltSolutions[levelIndex];
@@ -138,7 +144,7 @@ async function autoSolve(){
  }
  if(token===autoToken){autoOn=false;autoInfo='';hintAction=null;sync();render();}
 }
-// Orthographic toy rooftop seen from high up, like a phone car-park game: ~60° down, turned ~40° so the lane runs
+// Orthographic toy playground seen from high up: ~60° down, turned ~40° so the lane runs
 // down-right. The board fills a portrait screen much better than a flat isometric diamond. Board units; z is height.
 // ax,ay: screen step of one cell along x (the lane); bx,by: along y; zk: screen pixels per unit of height.
 const CAM={ax:60,ay:43,bx:-50,by:52,zk:.66,ox:380,oy:153};
@@ -201,18 +207,19 @@ function rectsPath(rs,z){const a=P(0,0,z);ctx.save();isoT(a.x,a.y);ctx.beginPath
 function localCells(b){return b.cells||E.cellsOf({...b,x:0,y:0});}
 // Blocks are drawn in two passes because L/Z/T blocks can interlock: one cell of block X sits in front of block Y while
 // another sits behind it, so no whole-block order is right. Pass 1 paints every side wall cut into one-cell pieces, in
-// depth order together with the car and rooftop units. Pass 2 paints all block tops: every block has the same height, so
+// depth order together with fixed skate obstacles. Pass 2 paints all block tops: every block has the same height, so
 // a top is never hidden by any wall and covers exactly the walls behind it.
+// The character composites last, using invisible scene geometry in its depth buffer to resolve partial overlaps.
 const BLOCK_Z=23;
 function blockRects(b){return shaped(b)?unionRects(localCells(b),b.x,b.y,.065):[{x:b.x+.065,y:b.y+.065,w:b.w-.13,h:b.h-.13}];}
 function cutEdge(e){const v=e.side==='R',a=v?e.y1:e.x1,b=v?e.y2:e.x2,cuts=[a];for(let k=Math.floor(a)+1;k<b-1e-4;k++)cuts.push(k);cuts.push(b);
  return cuts.slice(1).map((t,j)=>v?{...e,y1:cuts[j],y2:t}:{...e,x1:cuts[j],x2:t});}
-// Wall pieces with a depth on the same scale as the car's (a cell at x,y scores about x+y+2).
+// Wall pieces with a depth on the same scale as the skater's (a cell at x,y scores about x+y+2).
 // Right-facing walls take the darker shade, front walls the mid one; a bright lip runs along the top edge.
 function blockWalls(b,i){const c=COLORS[i%COLORS.length],z=BLOCK_Z;
  return edges(blockRects(b)).filter(e=>e.side==='R'||e.side==='D').flatMap(cutEdge)
-  .map(e=>({depth:(e.x1+e.x2+e.y1+e.y2)/2+.5,draw:()=>{const col=e.side==='R'?c[3]:c[1];path([P(e.x1,e.y1,0),P(e.x2,e.y2,0),P(e.x2,e.y2,z),P(e.x1,e.y1,z)],col,col,1);
-   line([P(e.x1,e.y1,3),P(e.x2,e.y2,3)],'#2b0f5c26',3);}}));}
+  .map(e=>({depth:(e.x1+e.x2+e.y1+e.y2)/2+.5,draw:()=>{const col=e.side==='R'?'#bc8a56':'#ddb07a';path([P(e.x1,e.y1,0),P(e.x2,e.y2,0),P(e.x2,e.y2,z),P(e.x1,e.y1,z)],col,col,1);
+   for(const h of [4,9,14])line([P(e.x1,e.y1,h),P(e.x2,e.y2,h)],'#8b5c3c50',1);line([P(e.x1,e.y1,z-1),P(e.x2,e.y2,z-1)],c[1],3);}}));}
 function blockFloor(b,i,now,plain=false){const cs=localCells(b),poly=shaped(b);
  if(poly){rectsPath(blockRects(b).map(r=>({...r,x:r.x+.06,y:r.y+.1})),-6);ctx.fillStyle='#2b0f5c22';ctx.fill();}
  else face(b.x+.125,b.y+.165,b.w-.13,b.h-.13,-6,'#2b0f5c22');
@@ -229,6 +236,8 @@ function block(b,i,pin){const c=COLORS[i%COLORS.length],z=BLOCK_Z,cs=localCells(
  const a=P(b.x,b.y,z),far=P(b.x+(b.w||2),b.y+(b.h||2),z),g=ctx.createLinearGradient(a.x,a.y,far.x,far.y);g.addColorStop(0,'#ffffff55');g.addColorStop(.55,'#ffffff00');
  rectsPath(rs,z);ctx.fillStyle=g;ctx.fill();
  for(const e of edges(rs)){const lit=e.side==='U'||e.side==='L';line([P(e.x1,e.y1,z),P(e.x2,e.y2,z)],lit?c[2]:c[1],lit?2.6:1.6);}
+ for(const [lx,ly] of cs){if(cs.some(q=>q[0]===lx-1&&q[1]===ly)&&cs.some(q=>q[0]===lx+1&&q[1]===ly))continue;
+  top(b.x+lx+.10,b.y+ly+.10,.18,.20,z+.2,'#344757','#6c7d88',.04);const v=P(b.x+lx+.18,b.y+ly+.18,z+1);ctx.fillStyle='#cbd6d7';ctx.beginPath();ctx.arc(v.x,v.y,1.6,0,Math.PI*2);ctx.fill();}
  if(pin){
   // The slot runs between cell centres along its links; every end stays inset, so the slot is closed.
   const sc=b.slot.cells,segs=b.slot.links.map(([p,q])=>[P(b.x+sc[p][0]+.5,b.y+sc[p][1]+.5,z+1),P(b.x+sc[q][0]+.5,b.y+sc[q][1]+.5,z+1)]);
@@ -237,120 +246,115 @@ function block(b,i,pin){const c=COLORS[i%COLORS.length],z=BLOCK_Z,cs=localCells(
   for(const sg of segs)line(sg.map(p=>({x:p.x,y:p.y-1})),'#2b1a4699',8);
  }
 }
-// o: z lift (px), tilt (radians, nose up < 0), squash (vertical scale at the wheels), air (no ground shadow).
-function car(b,moving,now,o={}){const x=b.x+.06,y=b.y+.11,w=b.w-.12,h=.78,sq=o.squash??1;ctx.save();
- if(o.z||o.tilt||sq!==1){const pv=P(b.x+1,b.y+.6,0);ctx.translate(pv.x,pv.y-(o.z||0)*CAM.zk);ctx.rotate(o.tilt||0);ctx.scale(1+(1-sq)*.7,sq);ctx.translate(-pv.x,-pv.y);}
- if(moving){ctx.save();ctx.globalAlpha=.7;for(const [dy,len] of [[.2,.9],[.5,1.3],[.78,.8]]){const s=P(x-.15-len,y+dy,10),e=P(x-.15,y+dy,10);line([s,e],'#ffffff',3);}ctx.restore();}
- if(!o.air)face(x+.06,y+.12,w,h,-6,'#2b0f5c2a');
- for(const tx of [x+.35,x+w-.35]){const p=P(tx,y+h,4);ctx.fillStyle='#2e2440';ctx.beginPath();ctx.ellipse(p.x,p.y,12,10,.58,0,Math.PI*2);ctx.fill();ctx.fillStyle='#9c93ad';ctx.beginPath();ctx.ellipse(p.x+1,p.y-1,4.5,3.8,.58,0,Math.PI*2);ctx.fill();}
- box(x,y,w,h,18,'#ff6b8a','#cc3f66','#ffb4ca');
- sides(x+.5,y+.09,.85,h-.18,18,32,'#d34d72','#e45c80');top(x+.5,y+.09,.85,h-.18,32,'#ff86a0','#ffd0dd',.13);
- top(x+.57,y+.13,.27,h-.26,33,'#4f6f93','#c8e7ec',.05);
- top(x+1.11,y+.13,.23,h-.26,33,'#486a8e','#c8e7ec',.05);
- for(const sy of [.23,.48]){top(x+.05,y+sy,.4,.075,20,'#fff5dd',null,.02);top(x+1.42,y+sy,.38,.075,20,'#fff5dd',null,.02);}
- // Headlights on the nose, facing the exit.
- for(const sy of [.16,.62]){const p=P(x+w,y+sy,10);ctx.fillStyle='#fff6c4';ctx.beginPath();ctx.ellipse(p.x,p.y,4,3,0,0,Math.PI*2);ctx.fill();}
- const p=P(x+.99,y+.36,54),bob=reduced?0:Math.sin(now/300)*2;
- ctx.fillStyle='#9c2448';ctx.beginPath();ctx.roundRect(p.x-30,p.y-12+bob+2,60,24,12);ctx.fill();
- ctx.fillStyle='#fff';ctx.beginPath();ctx.roundRect(p.x-30,p.y-12+bob,60,24,12);ctx.fill();
- ctx.beginPath();ctx.moveTo(p.x-5,p.y+11+bob);ctx.lineTo(p.x,p.y+17+bob);ctx.lineTo(p.x+5,p.y+11+bob);ctx.fill();
- text('XE BẠN',p.x,p.y+bob+.5,'#e64d75',11);ctx.restore();
+// Real mesh renderer has its own depth buffer; the board stays in the existing Canvas engine.
+let skaterArt;try{skaterArt=new ToySkater();}catch(e){skaterArt=new ToySkater({software:true});}
+function skaterOccluders(display,o){
+ // Mesh x/y are board cells; one mesh z unit equals 70 board-height units.
+ const cx=display.car.x+1,cy=display.car.y+.5,lift=o.z||0,out=[];
+ const box=(x,y,w,h,z0,z1)=>{const dx=x+w/2-cx,dy=y+h/2-cy,z=(z0+z1)/2-lift;
+  // Keep only geometry that can touch the character's sprite, including its tilted landing pose.
+  const sx=60*dx-50*dy,sy=43*dx+52*dy-.66*z,bx=(60*w+50*h)/2+35,by=(43*w+52*h+.66*(z1-z0))/2+35;
+  if(sx+bx< -128||sx-bx>128||sy+by< -192||sy-by>64)return;
+  out.push({position:[dx,dy,z/70],scale:[w,h,(z1-z0)/70]});};
+ for(const b of display.blocks){for(const r of blockRects(b))box(r.x,r.y,r.w,r.h,0,BLOCK_Z);
+  const pin=b.pin,px=pin.x+.5-cx,py=pin.y+.5-cy;
+  if(Math.abs(60*px-50*py)<160&&Math.abs(43*px+52*py-.66*(BLOCK_Z+1-lift)-BOLLARD_H/2)<240){
+   const r=BOLLARD_R/Math.hypot(CAM.ax,CAM.bx),h=BOLLARD_H/(CAM.zk*70);
+   out.push({kind:'cylinder',position:[px,py,(BLOCK_Z+1-lift)/70+h/2],scale:[r,r,h/2]});}
+ }
+ for(const [x,y] of level.walls||[])box(x+.08,y+.08,.84,.84,0,BLOCK_Z);
+ return out;
 }
-// Rooftop air-con unit standing on a wall cell; same height as the blocks so it depth-sorts with them.
+function skaterEffects(b,moving,o){
+ const cx=b.x+1,cy=b.y+.5;
+ if(!o.air){const shadow=P(cx+.04,cy+.05,-2);ctx.fillStyle='#47345730';ctx.beginPath();ctx.ellipse(shadow.x,shadow.y,51,16,.58,0,Math.PI*2);ctx.fill();}
+ if(moving){ctx.save();ctx.globalAlpha=.55;for(const dy of [-.23,0,.23])line([P(cx-1.4,cy+dy,12+(o.z||0)),P(cx-.9,cy+dy,12+(o.z||0))],'#fff8e8',3);ctx.restore();}
+}
+function skater(b,moving,now,o={}){
+ const cx=b.x+1,cy=b.y+.5,p=P(cx,cy),pose=o.skate||{...SkateTricks.idle(o.idleTime||0,o.idleWeight||0),boardYaw:riderStance,riderYaw:riderStance},sq=o.squash??1;
+ const lift=o.z||0;
+ ctx.save();ctx.translate(p.x,p.y-lift*CAM.zk);ctx.rotate(o.tilt||0);ctx.scale(1,sq);ctx.translate(-p.x,-p.y);
+ skaterArt.draw(ctx,p,{pose,tuck:o.air?pose.tuck:Math.max(0,1-sq)*2.2,air:o.air,occluders:o.occluders,tilt:o.tilt||0,squash:sq});
+ ctx.restore();
+}
+// Fixed rubber skate obstacle; footprint and height match the puzzle wall cell.
 function unit(x,y){const z=BLOCK_Z,x0=x+.08,y0=y+.08,s=.84;
  face(x0+.05,y0+.08,s,s,-6,'#2b0f5c22');
- sides(x0,y0,s,s,0,z,'#9486ab','#b3a6c6');
- for(let k=1;k<5;k++){const t=k/5;line([P(x0+t*s,y0+s,4),P(x0+t*s,y0+s,z-4)],'#8a7ca1',2);line([P(x0+s,y0+t*s,4),P(x0+s,y0+t*s,z-4)],'#7c6f93',2);}
- top(x0,y0,s,s,z,'#ece6f4','#fff',.1);
- const c=P(x+.5,y+.5,z+1);ctx.save();ctx.translate(c.x,c.y);isoT(0,0);
- ctx.beginPath();ctx.arc(0,0,.31,0,Math.PI*2);ctx.fillStyle='#5b4f70';ctx.fill();ctx.lineWidth=.04;ctx.strokeStyle='#c8bdd8';ctx.stroke();
- ctx.fillStyle='#8f84a3';for(let k=0;k<4;k++){ctx.beginPath();ctx.ellipse(0,0,.25,.07,k*Math.PI/2+.4,0,Math.PI*2);ctx.fill();}
- ctx.beginPath();ctx.arc(0,0,.06,0,Math.PI*2);ctx.fillStyle='#d9d1e4';ctx.fill();ctx.restore();}
-// ---- Scenery: sunset sky + skyline (screen space), the tower under the board (board space). Both cached.
-const layers={sky:{key:''},tower:{key:''},nb:{key:''}};
-function offscreen(layer,key,draw){
- if(layer.key===key)return layer.canvas;layer.key=key;layer.canvas??=document.createElement('canvas');layer.canvas.width=canvas.width;layer.canvas.height=canvas.height;
- const real=ctx;ctx=layer.canvas.getContext('2d');ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,canvas.width,canvas.height);draw();ctx=real;return layer.canvas;}
+ sides(x0,y0,s,s,0,z,'#9b8ab9','#b4a2cc');
+ top(x0,y0,s,s,z,'#c7b8dc','#e7def2',.1);
+ top(x0+.12,y0+.12,s-.24,s-.24,z+.3,'#897d9e',null,.06);
+ line([P(x0+.23,y0+.22,z+1),P(x0+s-.23,y0+s-.22,z+1)],'#d6cce4',3);}
+// ---- Ground-level playground: lawn backdrop and cached court / park furniture.
+const layers={lawn:{key:''},park:{key:''}};
+function offscreen(layer,key,draw,pad=0){
+ key+='|'+pad;if(layer.key===key)return layer.canvas;layer.key=key;layer.canvas??=document.createElement('canvas');layer.canvas.width=canvas.width+pad*2;layer.canvas.height=canvas.height;
+ const real=ctx;ctx=layer.canvas.getContext('2d');ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,layer.canvas.width,layer.canvas.height);draw(pad);ctx=real;return layer.canvas;}
 const rnd=n=>{const s=Math.sin(n*127.1+311.7)*43758.5453;return s-Math.floor(s);};
-function sky(){
- const W=cssW,H=cssH,g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#4a20a3');g.addColorStop(.38,'#8e55dd');g.addColorStop(.7,'#e693cf');g.addColorStop(1,'#ffc9a8');
- ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
- const sun={x:W*.82,y:H*.66,r:Math.min(W,H)*.11},sg=ctx.createRadialGradient(sun.x,sun.y,0,sun.x,sun.y,sun.r*3.2);sg.addColorStop(0,'#fff6d8');sg.addColorStop(.3,'#ffe2b0aa');sg.addColorStop(1,'#ffd0b000');
- ctx.fillStyle=sg;ctx.fillRect(0,0,W,H);ctx.fillStyle='#fff4d6';ctx.beginPath();ctx.arc(sun.x,sun.y,sun.r,0,Math.PI*2);ctx.fill();
- for(let i=0;i<26;i++){const x=rnd(i)*W,y=rnd(i+50)*H*.35,r=.8+rnd(i+90)*1.6;ctx.fillStyle=`rgba(255,255,255,${.35+rnd(i+7)*.5})`;ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill();}
- // Two skyline rows; the near one has lit windows.
- const u=Math.max(scale,.35);
- for(const [row,col,base,hmin,hmax,lit] of [[0,'#9a63d6',.72,.12,.3,false],[1,'#5a2a9e',.84,.06,.2,true]]){
-  let x=-10*u,k=row*100;
-  while(x<W){const bw=(46+rnd(k)*70)*u,bh=H*(hmin+rnd(k+3)*(hmax-hmin)),y=H-bh;
-   ctx.fillStyle=col;ctx.beginPath();ctx.roundRect(x,y,bw,H-y+4,[5*u,5*u,0,0]);ctx.fill();
-   if(rnd(k+5)>.6){ctx.fillRect(x+bw*.42,y-14*u,3*u,14*u);}
-   if(lit){for(let wy=y+12*u;wy<H-8*u;wy+=17*u)for(let wx=x+8*u;wx<x+bw-12*u;wx+=15*u){if(rnd(wx*.13+wy*.71)>.55){ctx.fillStyle=rnd(wx+wy)>.3?'#ffd98a':'#ffeec2';ctx.fillRect(wx,wy,7*u,9*u);}}}
-   ctx.fillStyle=col;x+=bw+(2+rnd(k+9)*10)*u;k++;}
- }
- const mist=ctx.createLinearGradient(0,H*.7,0,H);mist.addColorStop(0,'#f6b8d000');mist.addColorStop(1,'#f6b8d055');ctx.fillStyle=mist;ctx.fillRect(0,H*.7,W,H*.3);
+function lawn(){
+ const W=cssW,H=cssH,g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#b5dca0');g.addColorStop(.5,'#9fce89');g.addColorStop(1,'#b8dca0');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ const u=Math.max(scale,.4);
+ for(let i=0;i<400;i++){const x=rnd(i*3)*W,y=rnd(i*3+1)*H,s=(2+rnd(i*3+2)*3)*u;line([{x:x-s,y:y+1},{x,y:y-s},{x:x+s,y:y+1}],i%3?'#77ad6840':'#e7efb878',1.3*u);}
 }
-function clouds(now){
- const t=reduced?0:now/1000,W=cssW,u=Math.max(scale,.4);
- for(let i=0;i<5;i++){const sp=(6+rnd(i+20)*8)*u,span=W+260*u,x=((rnd(i)*span+t*sp)%span)-130*u,y=cssH*(.06+rnd(i+30)*.3),s=(.7+rnd(i+40)*.6)*u;
-  ctx.fillStyle=`rgba(255,255,255,${.5+rnd(i+60)*.3})`;ctx.beginPath();
-  for(const [dx,dy,r] of [[0,0,22],[26,-10,28],[56,0,22],[28,6,22]]){ctx.moveTo(x+dx*s+r*s,y+dy*s);ctx.arc(x+dx*s,y+dy*s,r*s,0,Math.PI*2);}
-  ctx.rect(x,y,56*s,22*s);ctx.fill('nonzero');}
+function parkTree(x,y,s=1){
+ const p=P(x,y,-6);ctx.fillStyle='#49734424';ctx.beginPath();ctx.ellipse(p.x+16*s,p.y+9*s,38*s,19*s,0,0,Math.PI*2);ctx.fill();
+ line([P(x,y,0),P(x,y,65*s)],'#a67c58',10*s);line([P(x-.02,y,7),P(x-.02,y,62*s)],'#d2a879',3*s);
+ for(const [dx,dy,rx,ry,c] of [[5,-67,34,33,'#62a568'],[-16,-73,25,28,'#78b875'],[13,-88,24,24,'#8bc67d'],[-8,-91,21,20,'#a5d58a']]){ctx.fillStyle=c;ctx.beginPath();ctx.ellipse(p.x+dx*s,p.y+dy*s,rx*s,ry*s,0,0,Math.PI*2);ctx.fill();}
 }
-// The rooftop sits on a tall tower; its two visible facades run off the bottom of the stage.
-function tower(lv=level,drop=0){
- const w=lv.w,h=lv.h,r=lv.row,bottom=(cssH-oy)/scale+60+drop,zEnd=-(bottom+60)/CAM.zk;
- const fg=(a,b)=>{const t=P(0,h,0).y,g=ctx.createLinearGradient(0,t,0,t+520);g.addColorStop(0,a);g.addColorStop(1,b);return g;};
- path([P(0,h,0),P(w,h,0),P(w,h,zEnd),P(0,h,zEnd)],fg('#d9c9f0','#7d4fc0'));
- path([P(w,0,0),P(w,h,0),P(w,h,zEnd),P(w,0,zEnd)],fg('#b59be0','#5d309f'));
- // Windows: two per board unit, one floor every 62px.
- for(let z=-56,f=0;P(0,h,z).y<bottom+40;z-=62,f++){
-  for(let x=0;x<w;x++)for(const o of [.14,.56]){const lit=rnd(x*7+o*13+f*31)>.62;path([P(x+o,h,z),P(x+o+.3,h,z),P(x+o+.3,h,z-34),P(x+o,h,z-34)],lit?'#ffe39a':'#5f3d9c');if(!lit)line([P(x+o+.05,h,z-5),P(x+o+.05,h,z-22)],'#ffffff40',2);}
-  for(let y=0;y<h;y++)for(const o of [.14,.56]){const lit=rnd(y*11+o*17+f*23+3)>.66;path([P(w,y+o,z),P(w,y+o+.3,z),P(w,y+o+.3,z-34),P(w,y+o,z-34)],lit?'#f5cf86':'#4c2b86');if(!lit)line([P(w,y+o+.05,z-5),P(w,y+o+.05,z-22)],'#ffffff30',2);}
-  line([P(0,h,z+12),P(w,h,z+12)],'#ffffff26',2);line([P(w,0,z+12),P(w,h,z+12)],'#ffffff1c',2);
- }
- // Cornice band under the roof edge.
- sides(0,0,w,h,-30,0,'#cdb8ee','#efe6fb');line([P(0,h,-30),P(w,h,-30),P(w,0,-30)],'#6a3cb0',3);line([P(0,h,0),P(w,h,0),P(w,0,0)],'#ffffff',2.5);
- // Roof deck and tiles.
- face(0,0,w,h,0,'#efe8f8');
- for(let x=0;x<w;x++)for(let y=0;y<h;y++)face(x+.035,y+.035,.93,.93,.2,(x+y)%2?'#e4dbef':'#ece5f6');
- // Getaway lane: darker strip, dashed edges and chevrons towards the exit.
- face(0,r+.02,w,.96,1,'#cdbfe2');
- for(let x=0;x<w;x++){line([P(x+.2,r+.06,2),P(x+.55,r+.06,2)],'#ffffff',2.2);line([P(x+.2,r+.94,2),P(x+.55,r+.94,2)],'#ffffff',2.2);}
- for(let x=2;x<w;x++){const p=P(x+.45,r+.5,2);line([{x:p.x-10,y:p.y-6},{x:p.x,y:p.y},{x:p.x-1,y:p.y-9}],'#a68bd0',3);}
- // Parapet on the two back edges.
- box(-.08,-.12,w+.1,.14,14,'#faf6ff','#c6aee8','#ffffff');box(-.12,-.06,.14,h+.12,14,'#faf6ff','#c6aee8','#ffffff');
- // Antenna mast on the back corner (its light blinks in the live layer).
- line([P(-.06,-.08,14),P(-.06,-.08,92)],'#8d78b0',4);line([P(-.06,-.08,60),P(.25,-.08,48)],'#8d78b0',2.5);line([P(-.06,-.08,60),P(-.06,.28,48)],'#8d78b0',2.5);
- // Exit bridge out of the lane: green deck, white chevrons, lamp posts.
- const L=2.15;face(w,r+.06,L,.88,0,'#79d957');sides(w,r+.06,L,.88,-10,0,'#3f9a2b','#56b53a');
- for(let i=0;i<4;i++){const x=w+.3+i*.48,p=P(x,r+.5,1);line([P(x-.12,r+.22,1),P(x+.1,r+.5,1),P(x-.12,r+.78,1)],'#efffd9',3.5);}
- line([P(w,r+.06,.5),P(w+L,r+.06,.5)],'#d4ffbc',2);
- for(const py of [r-.06,r+1.0]){const b=P(w+.08,py,0),t=P(w+.08,py,40);line([b,t],'#3f7f2c',5);line([b,t],'#8be06a',2.5);}
+function parkBench(x,y){
+ for(const dx of [.15,1.55])for(const dy of [.08,.43])line([P(x+dx,y+dy,0),P(x+dx,y+dy,19)],'#698c7d',5);
+ box(x,y,1.8,.55,20,'#efbb7d','#bd8b5b','#ffe0a9');
+ for(const dy of [.18,.36])line([P(x+.08,y+dy,21),P(x+1.72,y+dy,21)],'#cc965f',2);
+ line([P(x+.1,y+.04,18),P(x+.1,y+.04,45)],'#698c7d',5);line([P(x+1.7,y+.04,18),P(x+1.7,y+.04,45)],'#698c7d',5);
+ path([P(x,y,27),P(x+1.8,y,27),P(x+1.8,y,44),P(x,y,44)],'#e9b879','#ffe0a9',2);
 }
-// The previous rooftop as it was left: tower, air-con units and the blocks where the player parked them.
-function neighborBoard(){
- tower(nb.lv,-nb.N.y);nb.blocks.forEach((b,i)=>blockFloor(b,i,0,true));
- const walls=nb.blocks.flatMap(blockWalls);for(const [x,y] of nb.lv.walls||[])walls.push({depth:x+y+2,draw:()=>unit(x,y)});
- walls.sort((a,b)=>a.depth-b.depth);for(const w of walls)w.draw();
- nb.blocks.map((b,i)=>({b,i})).sort((p,q)=>(p.b.x+p.b.y+p.b.w+p.b.h)-(q.b.x+q.b.y+q.b.w+q.b.h)).forEach(({b,i})=>{block(b,i,b.pin);bollard(b.pin);});
+function playground(lv=level){
+ const w=lv.w,h=lv.h,r=lv.row;
+ // A continuous path around a shallow concrete court makes its ground level explicit.
+ top(-.75,-.75,w+1.5,h+1.5,-5,'#eadbb8',null,.3);
+ for(let x=-1;x<w+6;x++)face(x,r-.05,.96,1.1,-4,'#f4e7cc');
+ for(let x=-1;x<w+2;x++)line([P(x,h+.13,-4),P(x,h+.65,-4)],'#d3c29f',1.4);
+ // Rubber play area, swing frame and slide behind the puzzle court.
+ top(-1.9,-3.5,4.1,2.1,-4,'#e8bb9e','#f4d8b7',.45);
+ for(const x of [-1.5,.1]){line([P(x,-3.05,0),P(x,-2.7,94),P(x,-2.1,0)],'#61a8aa',6);}
+ line([P(-1.5,-2.7,94),P(.1,-2.7,94)],'#ffe09a',8);
+ for(const x of [-1.05,-.45])line([P(x,-2.7,91),P(x,-2.7,26)],'#f9f1d4',2.3);
+ box(-1.17,-2.83,.86,.35,25,'#ef9c78','#c57762','#ffd7ac');
+ top(3,-3.2,2.5,1.8,-4,'#b9d6dd',null,.35);
+ for(const y of [-2.8,-2.1])line([P(3.4,y,0),P(3.4,y,65)],'#a49ac7',5);
+ for(let z=13;z<65;z+=14)line([P(3.4,-2.8,z),P(3.4,-2.1,z)],'#e4d6eb',3);
+ path([P(3.35,-2.88,65),P(3.35,-2.03,65),P(5,-2.03,2),P(5,-2.88,2)],'#ffbd76','#ffe6b5',4);
+ parkTree(-2,-.7,.95);parkTree(w-.1,-2.35,1.1);parkTree(w+1.35,h-.15,.85);
+ parkBench(.8,h+1.25);
+ // Sandpit and ball in the foreground lawn, away from the interactive cells.
+ top(3.6,h+1.1,2.2,1.25,-3,'#c99d74','#f6d6a3',.18);top(3.73,h+1.23,1.94,.99,-2,'#f6df9e',null,.12);
+ for(let k=0;k<16;k++)face(3.85+rnd(k)*1.6,h+1.33+rnd(k+40)*.7,.05,.05,-1,'#d3b77b');
+ const ball=P(3.05,h+1.65,7);ctx.fillStyle='#ee9c81';ctx.beginPath();ctx.arc(ball.x,ball.y,10,0,Math.PI*2);ctx.fill();line([{x:ball.x-7,y:ball.y-5},{x:ball.x+7,y:ball.y+5}],'#fff0cd',2);
+ parkTree(.3,h+2.4,.85);parkTree(w+1,h+2,1);
+ sides(0,0,w,h,-6,0,'#c9bea8','#d1c6b0');
+ // Fine concrete grid, subtly varied rather than a checkerboard.
+ face(0,0,w,h,0,'#e7dacf');
+ for(let x=0;x<w;x++)for(let y=0;y<h;y++)face(x+.016,y+.016,.968,.968,.2,rnd(x*17+y*23)>.5?'#eee2d7':'#e9ddd3');
+ face(0,r+.02,w,.96,1,'#b7dfcc');
+ for(let x=1;x<w;x++)line([P(x+.15,r+.3,2),P(x+.4,r+.5,2),P(x+.15,r+.7,2)],'#f5fff3',3.5);
+ // Painted court boundary and low grind rails outside the puzzle grid.
+ line([P(.04,h-.04,1),P(.04,.04,1),P(w-.04,.04,1)],'#faf2df',3);
+ for(const [a,b] of [[[.6,-.08],[w*.48,-.08]],[[-.08,.6],[-.08,h*.5]]]){for(const q of [a,b]){line([P(...q,12),P(...q,41)],'#8d98a0',5);line([P(...q,12),P(...q,41)],'#d9dfe0',2);}
+  line([P(...a,42),P(...b,42)],'#d59c3c',8);line([P(...a,44),P(...b,44)],'#ffe181',4);}
+ for(const py of [r-.06,r+1.0])line([P(w+.08,py,0),P(w+.08,py,40)],'#85b6a5',4);
 }
-// Shadow of the airborne car on whichever roof is under it (none over the gap between towers).
-function carShadow(pose){const cx=pose.x+1,ground=cx>=.1?0:cx<=nb.x0+nb.lv.w+BRIDGE?ZR:null;if(ground===null)return;
- const h=Math.max(0,pose.z-ground),k=Math.max(.45,1-h/260);face(cx-.9*k,level.row+.5-.36*k,1.8*k,.72*k,ground,`rgba(43,15,92,${.3*Math.max(0,1-h/240)})`);}
+// The landing shadow stays on the current court.
+function skaterShadow(pose){const cx=pose.x+1;if(cx<=0)return;const h=Math.max(0,pose.z),k=Math.max(.45,1-h/260);face(cx-.9*k,level.row+.5-.36*k,1.8*k,.72*k,0,`rgba(43,15,92,${.3*Math.max(0,1-h/240)})`);}
 function landDust(x){for(let k=0;k<18;k++){const side=k%2,p=P(x+.1+1.8*Math.random(),level.row+(side?.98:.05),2);parts.push({kind:'dust',x:p.x,y:p.y,vx:(Math.random()-.5)*150,vy:-8-Math.random()*26,life:.6+Math.random()*.25,age:0,size:6+Math.random()*7});}}
 function liveScenery(now){
- const w=level.w,r=level.row,blink=reduced||Math.floor(now/600)%2,a=P(-.06,-.08,94);
- ctx.fillStyle=blink?'#ff4f6e':'#9c2448';ctx.beginPath();ctx.arc(a.x,a.y,5,0,Math.PI*2);ctx.fill();
- if(blink){ctx.fillStyle='#ff4f6e44';ctx.beginPath();ctx.arc(a.x,a.y,12,0,Math.PI*2);ctx.fill();}
+ const w=level.w,r=level.row;
  for(const py of [r-.06,r+1.0]){const t=P(w+.08,py,43),glow=.5+.3*(reduced?1:Math.sin(now/400+py));ctx.fillStyle=`rgba(226,255,173,${glow*.5})`;ctx.beginPath();ctx.arc(t.x,t.y,11,0,Math.PI*2);ctx.fill();ctx.fillStyle='#f2ffd6';ctx.beginPath();ctx.arc(t.x,t.y,5,0,Math.PI*2);ctx.fill();}
  if(state.won)return;
- const s=P(w+1.1,r+.5,74),bob=reduced?0:Math.sin(now/350)*3;
- ctx.fillStyle='#337f1a';ctx.beginPath();ctx.roundRect(s.x-32,s.y-13+bob+3,64,26,10);ctx.fill();
- const g=ctx.createLinearGradient(0,s.y-13+bob,0,s.y+13+bob);g.addColorStop(0,'#b4f55e');g.addColorStop(1,'#5cc423');ctx.fillStyle=g;ctx.beginPath();ctx.roundRect(s.x-32,s.y-13+bob,64,26,10);ctx.fill();
- ctx.strokeStyle='#e2ffbf';ctx.lineWidth=2;ctx.stroke();text('EXIT ➜',s.x,s.y+bob+1,'#fff',13,'700','#2c6d14');
+ const s=P(w-.25,r+.5,74),bob=reduced?0:Math.sin(now/350)*3;
+ ctx.fillStyle='#498d79';ctx.beginPath();ctx.roundRect(s.x-32,s.y-13+bob+3,64,26,10);ctx.fill();
+ const g=ctx.createLinearGradient(0,s.y-13+bob,0,s.y+13+bob);g.addColorStop(0,'#b0e8bd');g.addColorStop(1,'#66b895');ctx.fillStyle=g;ctx.beginPath();ctx.roundRect(s.x-32,s.y-13+bob,64,26,10);ctx.fill();
+ ctx.strokeStyle='#e6f8dd';ctx.lineWidth=2;ctx.stroke();text('EXIT ➜',s.x,s.y+bob+1,'#fff',13,'700','#2c6d14');
 }
-// ---- Particles: dust when a block lands, confetti when the car escapes. Board-space pixels.
+// ---- Particles: dust when a block lands, confetti when the skater escapes. Board-space pixels.
 let parts=[],lastFrame=0;
 function dust(b){const cs=localCells(b);for(const [cx,cy] of cs)for(let k=0;k<3;k++){const p=P(b.x+cx+.2+.6*Math.random(),b.y+cy+.95,2);parts.push({kind:'dust',x:p.x,y:p.y,vx:(Math.random()-.5)*40,vy:-12-Math.random()*14,life:.55,age:0,size:5+Math.random()*5});}}
 function confetti(){const p=P(level.w+.8,level.row+.5,30),cols=['#ffd355','#69d8db','#ff7f99','#b4f55e','#c393ff','#ffffff'];
@@ -395,7 +399,7 @@ function tutorial(now){const b=state.blocks[0],c=state.car,T=2600,t=reduced?.5:(
  const bx=P(b.x+.5,lane,BLOCK_Z+4),r=13*k*(1+.08*pulse);
  ctx.beginPath();ctx.arc(bx.x,bx.y,r,0,Math.PI*2);ctx.fillStyle='#ff4d6d';ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=3*k;ctx.stroke();
  const d=r*.45;line([{x:bx.x-d,y:bx.y-d},{x:bx.x+d,y:bx.y+d}],'#fff',4*k);line([{x:bx.x+d,y:bx.y-d},{x:bx.x-d,y:bx.y+d}],'#fff',4*k);
- callout('Xe bị chặn',P(c.x+.6,lane,40),-30,-48,'#ff4d6d');
+ callout('Bị chặn',P(c.x+.6,lane,40),-30,-48,'#ff4d6d');
  // 3. Target: glowing dashed outline one cell up, a big arrow and a label.
  const rs=unionRects(localCells(b),b.x,b.y-1,.04);rectsPath(rs,z);ctx.fillStyle=`rgba(255,247,182,${.22+.18*pulse})`;ctx.fill();
  ctx.save();ctx.setLineDash([8,7]);ctx.lineDashOffset=-now/40;for(const e of edges(rs))line([P(e.x1,e.y1,z),P(e.x2,e.y2,z)],'#fff3ac',4);ctx.restore();
@@ -424,7 +428,7 @@ function dragPreview(now){const o=drag.preview,i=selected,cur=state.blocks[i],b=
  // Other reachable spots: small dots at the block's centre for each.
  for(const r of drag.options){if(r===o)continue;const p=P(m0.x+r.x-cur.x,m0.y+r.y-cur.y,z+2);
   ctx.fillStyle='#3a167799';ctx.beginPath();ctx.ellipse(p.x,p.y,7,5,0,0,Math.PI*2);ctx.fill();ctx.fillStyle='#ffffffdd';ctx.beginPath();ctx.ellipse(p.x,p.y,4,3,0,0,Math.PI*2);ctx.fill();}
- // Footprint on the roof under the target, in the block's own colour.
+ // Footprint on the court under the target, in the block's own colour.
  const fs=unionRects(cs,b.x,b.y,.02);rectsPath(fs,1);ctx.fillStyle=c[0]+'99';ctx.fill();
  for(const e of edges(fs))line([P(e.x1,e.y1,1),P(e.x2,e.y2,1)],c[3],3);
  // The block itself, see-through, then its slot pin back on top.
@@ -439,17 +443,19 @@ function dragPreview(now){const o=drag.preview,i=selected,cur=state.blocks[i],b=
  const t=sp[sp.length-1];ctx.fillStyle='#3a1677';ctx.beginPath();ctx.arc(t.x,t.y,9,0,Math.PI*2);ctx.fill();ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(t.x,t.y,5,0,Math.PI*2);ctx.fill();}
 function render(now=performance.now()){
  const dpr=Math.min(devicePixelRatio||1,2),dt=Math.min(.05,Math.max(0,(now-lastFrame)/1000));lastFrame=now;
- const key=`${canvas.width}x${canvas.height}`,pose=intro?introPose(now):null,cam=pose?pose.cam:{x:0,y:0};
+ const key=`${canvas.width}x${canvas.height}`,pose=intro?introPose(now):null,escape=exitPose(now),rider=pose||escape,cam=rider?rider.cam:{x:0,y:0};
  const board=()=>{ctx.setTransform(dpr,0,0,dpr,0,0);ctx.translate(ox+cam.x*scale,oy+cam.y*scale);ctx.scale(scale,scale);};
- if(pose&&!intro.jumped&&pose.el>=IT.fly0){intro.jumped=true;sound('jump');}
- if(pose&&!intro.landed&&pose.landed){intro.landed=true;sound('land');landDust(0);}
+ const trickLabel=$('trick-callout'),trickVisible=!!escape?.air;
+ trickLabel.hidden=!trickVisible;
+ if(trickVisible){trickLabel.dataset.phase='air';trickLabel.querySelector('strong').textContent=escape.trick.name;trickLabel.querySelector('span').textContent='PLAYGROUND TRICK';}
+ if(escape?.air&&!anim.exit.jumped){anim.exit.jumped=true;sound('jump');}
+ if(pose&&!intro.landed&&pose.landed){intro.landed=true;sound('land');landDust(pose.x);}
  ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,canvas.width,canvas.height);
- ctx.drawImage(offscreen(layers.sky,key,()=>{ctx.setTransform(dpr,0,0,dpr,0,0);sky();}),0,0);
- ctx.setTransform(dpr,0,0,dpr,0,0);clouds(now);
- // The previous rooftop: drawn live while the camera pans, cached once it stands still.
- if(nb){if(pose){board();ctx.translate(nb.N.x,nb.N.y);neighborBoard();}
-  else{ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(offscreen(layers.nb,key+'|'+nb.id+'|'+oy.toFixed(2),()=>{ctx.setTransform(dpr,0,0,dpr,0,0);ctx.translate(ox,oy);ctx.scale(scale,scale);ctx.translate(nb.N.x,nb.N.y);neighborBoard();}),0,0);}}
- ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(offscreen(layers.tower,key+'|'+levelIndex+'|'+oy.toFixed(2),()=>{ctx.setTransform(dpr,0,0,dpr,0,0);ctx.translate(ox,oy);ctx.scale(scale,scale);tower();}),cam.x*scale*dpr,cam.y*scale*dpr);
+ ctx.drawImage(offscreen(layers.lawn,key,()=>{ctx.setTransform(dpr,0,0,dpr,0,0);lawn();}),0,0);
+ // Cache everything the exit camera can reveal, including scenery outside the initial viewport.
+ // The final rider centre is w + 2.95; use the same screen margin as exitPose.
+ const parkPad=Math.ceil((Math.max(0,ox+P(level.w+2.95,level.row+.5).x*scale-cssW+Math.min(68,cssW*.18))+2)*dpr);
+ ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(offscreen(layers.park,key+'|'+levelIndex+'|'+oy.toFixed(2),pad=>{ctx.setTransform(dpr,0,0,dpr,pad,0);ctx.translate(ox,oy);ctx.scale(scale,scale);playground();},parkPad),cam.x*scale*dpr-parkPad,cam.y*scale*dpr);
  board();
  let display=E.copy(state),moving=false;
  if(anim){const el=now-anim.start;
@@ -457,32 +463,39 @@ function render(now=performance.now()){
   const pos=pts.length>1?{x:pts[k].x+(pts[k+1].x-pts[k].x)*fr,y:pts[k].y+(pts[k+1].y-pts[k].y)*fr}:pts[0];
   display.blocks=state.blocks.map((b,i)=>i===anim.i?{...b,x:pos.x,y:pos.y}:b);
   const c0=anim.blockTime*.75,ct=anim.duration>c0?Math.max(0,Math.min(1,(el-c0)/(anim.duration-c0))):1;display.car.x=anim.old.car.x+(state.car.x-anim.old.car.x)*(1-Math.pow(1-ct,3));moving=ct>0&&ct<1;}
- const carOpts=pose?{z:pose.z,tilt:pose.tilt,squash:pose.squash,air:pose.air}:{};
- if(pose){display.car.x=pose.x;moving=pose.moving;}
+ const carOpts=rider?{z:rider.z,tilt:rider.tilt,squash:rider.squash,air:rider.air,skate:rider.skate}:{};
+ if(rider){display.car.x=rider.x;moving=rider.moving;}
+ const resting=!rider&&!moving&&!state.won&&!lost&&!$('modal').open;
+ idleBlend+=(Number(resting&&!reduced)-idleBlend)*(1-Math.exp(-dt/.22));
+ // Quantize the CPU fallback to 15 poses/sec rather than rerasterizing the mesh every frame.
+ carOpts.idleTime=skaterArt.gl?now/1000:Math.floor(now/ (1000/15))/15;
+ carOpts.idleWeight=resting&&!reduced?Math.round(idleBlend*1000)/1000:0;
  display.blocks.forEach((b,i)=>blockFloor(b,i,now));
- if(pose&&!pose.landed)carShadow(pose);
- const walls=display.blocks.flatMap(blockWalls);if(!pose||pose.landed)walls.push({depth:display.car.x+display.car.y+2.8,draw:()=>car(display.car,moving,now,carOpts)});
+ if(pose&&!pose.landed)skaterShadow(pose);
+ const drawRider=!state.won||!!anim||!!pose;
+ if(drawRider)skaterEffects(display.car,moving,carOpts);
+ const walls=display.blocks.flatMap(blockWalls);
  for(const [x,y] of level.walls||[])walls.push({depth:x+y+2,draw:()=>unit(x,y)});
  walls.sort((a,b)=>a.depth-b.depth);for(const w of walls)w.draw();
  display.blocks.map((b,i)=>({b,i})).sort((p,q)=>(p.b.x+p.b.y+p.b.w+p.b.h)-(q.b.x+q.b.y+q.b.w+q.b.h)).forEach(({b,i})=>{const pin=state.blocks[i].pin;block(b,i,pin);bollard(pin);});
  if(drag?.preview)dragPreview(now);
  liveScenery(now);
- if(pose&&!pose.landed)car(display.car,moving,now,carOpts);
+ if(drawRider)skater(display.car,moving,now,{...carOpts,occluders:skaterOccluders(display,carOpts)});
  if(hintAction)arrow(hintAction,now);
  if(tutorialOn()){if(!tutorialSince)tutorialSince=now;tutorial(now);}else tutorialSince=0;
  drawParts(dt);
 }
 function frame(now){render(now);requestAnimationFrame(frame);}
-// Zoom the camera onto the rooftop itself (left and right corners of the deck to the screen edges) and sit it above the
-// tip panel. The exit bridge, antenna and the previous tower may run off the edges, as in a phone car-park game.
+// Zoom the camera onto the playground court (left and right corners of the deck to the screen edges) and sit it above the
+// tip panel. During exit tricks the camera follows the skater beyond the court's edge.
 function layout(){
- // On phones the HUD floats over the canvas: keep the rooftop clear of the top chips and the bottom buttons.
+ // On phones the HUD floats over the canvas: keep the court clear of the top chips and the bottom buttons.
  const cr=canvas.getBoundingClientRect(),over=sel=>{const r=document.querySelector(sel).getBoundingClientRect();return r.height&&r.top<cr.bottom&&r.bottom>cr.top?r:null;},lb=over('.levelbar'),tb=over('.topbar'),ab=over('.actionbar');
  const tip=(ab?cr.bottom-ab.top:0)+Math.max($('stage-tip').offsetHeight,ab?36:0)+16,top=8+Math.max(0,lb?lb.bottom-cr.top:0,tb?tb.bottom-cr.top:0),w=level?.w??7,h=level?.h??7,pad=8;
  const left=P(0,h).x-pad,right=P(w,0).x+pad,y0=P(0,0,14).y-14,y1=P(w,h).y+10;
  scale=Math.min(1.25,cssW/(right-left),Math.max(.2,(cssH-tip-top)/(y1-y0)));
- ox=cssW/2-(left+right)/2*scale;oy=top+(cssH-tip-top-(y1-y0)*scale)/2-y0*scale;layers.tower.key='';layers.nb.key='';}
-function resize(){const r=canvas.getBoundingClientRect();cssW=r.width;cssH=r.height;const dpr=Math.min(devicePixelRatio||1,2);canvas.width=Math.max(1,Math.round(cssW*dpr));canvas.height=Math.max(1,Math.round(cssH*dpr));layers.sky.key='';layout();render();}
+ ox=cssW/2-(left+right)/2*scale;oy=top+(cssH-tip-top-(y1-y0)*scale)*.38-y0*scale;layers.park.key='';}
+function resize(){const r=canvas.getBoundingClientRect();cssW=r.width;cssH=r.height;const dpr=Math.min(devicePixelRatio||1,2);canvas.width=Math.max(1,Math.round(cssW*dpr));canvas.height=Math.max(1,Math.round(cssH*dpr));layers.lawn.key='';layout();render();}
 function boardPoint(e){const r=canvas.getBoundingClientRect(),sx=(e.clientX-r.left-ox)/scale-CAM.ox,sy=(e.clientY-r.top-oy)/scale-CAM.oy+BLOCK_Z*CAM.zk,{ax,ay,bx,by}=CAM,det=ax*by-bx*ay;return{x:(by*sx-bx*sy)/det,y:(-ay*sx+ax*sy)/det};}
 function hit(p){return state.blocks.map((b,i)=>({b,i})).sort((a,b)=>(b.b.x+b.b.y)-(a.b.x+a.b.y)).find(({b})=>E.blockHas(b,Math.floor(p.x),Math.floor(p.y)))?.i??-1;}
 canvas.addEventListener('pointerdown',e=>{if(busy||autoOn||state.won||lost||$('modal').open||e.isPrimary===false)return;const p=boardPoint(e),i=hit(p);if(i<0)return;select(i);drag={id:e.pointerId,start:p,preview:null,far:false,options:E.reach(level,state,i)};canvas.setPointerCapture(e.pointerId);canvas.focus({preventScroll:true});});
@@ -499,7 +512,7 @@ document.querySelectorAll('[data-dir]').forEach(b=>b.onclick=()=>act(selected,b.
 $('sound').onclick=()=>{soundOn=!soundOn;$('sound').setAttribute('aria-pressed',String(soundOn));$('sound').setAttribute('aria-label',soundOn?'Tắt âm thanh':'Bật âm thanh');if(soundOn)sound('toggle');};
 new ResizeObserver(resize).observe(canvas);
 // Readable inspection helpers for the prototype and its local smoke test.
-window.BoltGame={loadLevel:(n,withIntro=false)=>loadLevel(n,withIntro),move:act,undo,autoSolve,stopAuto,getState:()=>({levelIndex,state:E.copy(state),moves,selected,busy,lost}),scale:()=>scale,screenPoint:(i)=>{const b=state.blocks[i],p=shaped(b)?P(b.pin.x+.5,b.pin.y+.5,23):P(b.x+b.w/2,b.y+b.h/2,23),r=canvas.getBoundingClientRect();return {x:r.left+ox+p.x*scale,y:r.top+oy+p.y*scale};}};
+window.BoltGame={loadLevel:(n,withIntro=false)=>loadLevel(n,withIntro),move:act,undo,autoSolve,stopAuto,getState:()=>({levelIndex,state:E.copy(state),moves,selected,busy,lost}),getExitAnimation:()=>{const p=exitPose(performance.now());return p?{trick:p.trick.id,name:p.trick.name,elapsed:p.el,duration:anim.duration,takeoff:anim.exit.takeoff,air:p.air,progress:p.progress,x:p.x,z:p.z,pose:p.skate}:null;},getCharacterRenderer:()=>skaterArt?.gl&&!skaterArt.lost?'webgl-mesh':'software-mesh',getTransition:()=>{if(!intro)return null;const p=introPose(performance.now());return {type:'landing',elapsed:p.el,duration:intro.end,landing:IT.land,x:p.x,z:p.z,air:p.air,camera:p.cam,pose:p.skate};},scale:()=>scale,screenPoint:(i)=>{const b=state.blocks[i],p=shaped(b)?P(b.pin.x+.5,b.pin.y+.5,23):P(b.x+b.w/2,b.y+b.h/2,23),r=canvas.getBoundingClientRect();return {x:r.left+ox+p.x*scale,y:r.top+oy+p.y*scale};}};
 loadLevel(Math.max(0,Math.min(TOTAL-1,last)),true);resize();requestAnimationFrame(frame);
 document.fonts?.ready.then(()=>render());
 })();
